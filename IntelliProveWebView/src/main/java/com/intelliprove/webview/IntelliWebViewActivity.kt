@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Insets
@@ -108,7 +109,11 @@ class IntelliWebViewActivity : AppCompatActivity() {
         // Needed to run JavaScript and use the LocalStorage API - otherwise the web app won't work
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
-        WebView.setWebContentsDebuggingEnabled(true)
+        // Remote debugging exposes the page, storage and traffic (incl. the action token), so only
+        // allow it when the host app is a debug build. The setting is process-wide: never turn it off.
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
 
         // Add a listener for the PostMessage API
         webView.addJavascriptInterface(IntelliWebAppInterface(this), "IntelliPostMessage")
