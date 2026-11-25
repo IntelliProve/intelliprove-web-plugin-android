@@ -21,7 +21,8 @@ An Android `Activity` that hosts a `WebView` to load a web app, handle JS commun
 - **`IntelliWebViewDelegate`** – callback interface for receiving messages from the web app.  
 - **`IntelliWebViewDelegateHolder`** – singleton holder for the delegate.  
 - **`IntelliWebViewActivity`**  
-  - Configures `WebView` (JavaScript, DOM storage, debugging).  
+  - Configures `WebView` (JavaScript, DOM storage). Remote debugging (`chrome://inspect`) is on only when the host app is a debug build.  
+  - Edge to edge (Android 15+): WebView 144+ stays full screen and the web app pads itself from CSS `env(safe-area-inset-*)`. On older WebViews the activity pads the WebView clear of the system bars and cutout, with dark bars behind them.  
   - Injects JS to disable zoom and patch `window.postMessage`.  
   - Handles external links via browser intents.  
   - Manages camera permission requests for `getUserMedia`.  
