@@ -5,12 +5,18 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Insets
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Message
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.*
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
@@ -82,6 +88,19 @@ class IntelliWebViewActivity : AppCompatActivity() {
 
         val urlString = intent.getStringExtra(urlStringKey)
         this.webView = findViewById<WebView>(R.id.webView)
+
+        // Android 15+ draws this activity edge to edge. WebView 144+ passes the bar sizes to the
+        // page (CSS env(safe-area-inset-*)) and the web app pads itself, so leave it full screen.
+        // Older WebViews pass nothing, so keep the page clear of the bars ourselves. Platform APIs
+        // only: the .aar ships without dependency metadata, so hosts add no androidx for this.
+        val webViewMajor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull()
+        } else null
+        val keepClearOfBars = webViewMajor == null || webViewMajor < 144
+        // Edge to edge is only enforced from Android 15, so below Android 11 there is nothing to do
+        if (keepClearOfBars && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            padForSystemBars(findViewById(R.id.root))
+        }
 
         // Ensure text zoom is never higher than 115%
         webView.settings.textZoom = minOf(webView.settings.textZoom, 115)
@@ -225,6 +244,34 @@ class IntelliWebViewActivity : AppCompatActivity() {
 
         // Load URL in WebView
         urlString?.let { webView.loadUrl(it) }
+    }
+
+    // Pads the WebView's container clear of the system bars and cutout. The WebView gets those
+    // insets zeroed, not consumed, so a WebView that reads them cannot pad a second time. The
+    // keyboard inset passes through untouched: the WebView already allows for its own position.
+    // On Android 14 and older the insets are zero here: nothing changes.
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun padForSystemBars(root: View) {
+        val types = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        val dark = ColorDrawable(Color.BLACK)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsets(types)
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            if (bars != Insets.NONE) {
+                // Dark strips with light icons, so the padding reads as intentional. A window
+                // background, not the root's: edge to edge, Android takes the navigation bar's
+                // colour and icon shade from it (a light one forces dark icons).
+                window.setBackgroundDrawable(dark)
+                // Clear the legacy light-bar flags too, as androidx does: a theme may have set them
+                val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
+                    (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
+                window.insetsController?.setSystemBarsAppearance(0, light)
+            }
+            WindowInsets.Builder(insets).setInsets(types, Insets.NONE).build()
+        }
     }
 
     // When we need to ask permission for camera usage, we need to eventually patch its result through to the web app
