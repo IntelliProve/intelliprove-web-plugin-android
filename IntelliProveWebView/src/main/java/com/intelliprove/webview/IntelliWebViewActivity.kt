@@ -92,15 +92,16 @@ class IntelliWebViewActivity : AppCompatActivity() {
 
         // Android 15+ draws this activity edge to edge. WebView 144+ passes the bar sizes to the
         // page (CSS env(safe-area-inset-*)) and the web app pads itself, so leave it full screen.
-        // Older WebViews pass nothing, so keep the page clear of the bars ourselves. Platform APIs
-        // only: the .aar ships without dependency metadata, so hosts add no androidx for this.
+        // Older WebViews pass nothing, so keep the page clear of the bars ourselves. Either way the
+        // navigation bar is made dark. Platform APIs only: the .aar ships without dependency
+        // metadata, so hosts add no androidx for this.
         val webViewMajor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull()
         } else null
         val keepClearOfBars = webViewMajor == null || webViewMajor < 144
         // Edge to edge is only enforced from Android 15, so below Android 11 there is nothing to do
-        if (keepClearOfBars && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            padForSystemBars(findViewById(R.id.root))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            fitSystemBars(findViewById(R.id.root), pad = keepClearOfBars)
         }
 
         // Ensure text zoom is never higher than 115%
@@ -251,30 +252,36 @@ class IntelliWebViewActivity : AppCompatActivity() {
         urlString?.let { webView.loadUrl(it) }
     }
 
-    // Pads the WebView's container clear of the system bars and cutout. The WebView gets those
-    // insets zeroed, not consumed, so a WebView that reads them cannot pad a second time. The
-    // keyboard inset passes through untouched: the WebView already allows for its own position.
+    // Edge to edge, gives the navigation bar a dark strip with light icons. With `pad` it also
+    // pads the WebView's container clear of the system bars and cutout, and darkens the status
+    // bar. The WebView then gets those insets zeroed, not consumed, so a WebView that reads them
+    // cannot pad a second time. The keyboard inset passes through untouched: the WebView already
+    // allows for its own position. Without `pad` the insets pass through whole: the page reads them.
     // On Android 14 and older the insets are zero here: nothing changes.
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun padForSystemBars(root: View) {
+    private fun fitSystemBars(root: View, pad: Boolean) {
         val types = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
         val dark = ColorDrawable(Color.BLACK)
         root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(types)
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             if (bars != Insets.NONE) {
                 // Dark strips with light icons, so the padding reads as intentional. A window
                 // background, not the root's: edge to edge, Android takes the navigation bar's
                 // colour and icon shade from it (a light one forces dark icons).
                 window.setBackgroundDrawable(dark)
-                // Clear the legacy light-bar flags too, as androidx does: a theme may have set them
-                val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                // Clear the legacy light-bar flags too, as androidx does: a theme may have set them.
+                // Full screen the page draws behind the status bar, so its icons are left alone.
+                val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS or
+                    (if (pad) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0)
                 @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and
-                    (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
+                val legacyLight = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR or
+                    (if (pad) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0)
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and legacyLight.inv()
                 window.insetsController?.setSystemBarsAppearance(0, light)
             }
+            if (!pad) return@setOnApplyWindowInsetsListener insets
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsets.Builder(insets).setInsets(types, Insets.NONE).build()
         }
     }
